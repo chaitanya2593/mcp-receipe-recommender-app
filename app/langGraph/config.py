@@ -1,7 +1,9 @@
 import os
+import sys
 from functools import lru_cache
 from pathlib import Path
 
+from langchain_core.tools import BaseTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_openai import AzureChatOpenAI
 
@@ -28,21 +30,34 @@ def get_mcp_client() -> MultiServerMCPClient:
         {
             "weather": {
                 "transport": "stdio",
-                "command": "python",
+                "command": sys.executable,
                 "args": [str(PROJECT_ROOT / "app" / "servers" / "weather_server.py")],
             },
             "osm": {
                 "transport": "stdio",
-                "command": "uvx",
-                "args": ["osm-mcp-server"],
+                # Wrapper around the osm-mcp-server package that sets a User-Agent
+                # (Overpass rejects aiohttp's default UA with HTTP 406).
+                "command": sys.executable,
+                "args": [str(PROJECT_ROOT / "app" / "servers" / "osm_server.py")],
             },
         }
     )
 
 
-async def get_weather_tools():
-    return await get_mcp_client().get_tools(server_name="weather")
+def _tolerate_errors(tools: list[BaseTool]) -> list[BaseTool]:
+    """Return tool errors to the agent as observations instead of raising.
+
+    External APIs (e.g. Overpass) fail intermittently; the agent can then retry
+    or fall back to another tool rather than crashing the whole request.
+    """
+    for tool in tools:
+        tool.handle_tool_error = True
+    return tools
 
 
-async def get_osm_tools():
-    return await get_mcp_client().get_tools(server_name="osm")
+async def get_weather_tools() -> list[BaseTool]:
+    return _tolerate_errors(await get_mcp_client().get_tools(server_name="weather"))
+
+
+async def get_osm_tools() -> list[BaseTool]:
+    return _tolerate_errors(await get_mcp_client().get_tools(server_name="osm"))

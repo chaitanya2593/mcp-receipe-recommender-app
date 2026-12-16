@@ -1,7 +1,7 @@
 from pathlib import Path
 from mcp import StdioServerParameters
 
-# List of available MCP servers for the Streamlit app
+# List of available MCP servers
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 server_list = {
@@ -16,8 +16,8 @@ server_list = {
         env=None,
     ),
     "osm-mcp-server": StdioServerParameters(
-        command="uvx",
-        args=["osm-mcp-server"],
+        command="python",
+        args=["app/servers/osm_server.py"],
         env=None,
     ),
 }

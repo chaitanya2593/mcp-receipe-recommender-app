@@ -1,8 +1,7 @@
 """System prompts and task builders for the LangChain agents.
 
-The CrewAI role/goal/backstory triples are folded into system prompts;
-the CrewAI Task descriptions become task-builder functions whose output
-is passed to the agent/chain as the human message.
+Each agent has a system prompt (role + goal); task-builder functions produce
+the human message passed to the agent/chain.
 """
 
 EXTRACTOR_SYSTEM_PROMPT = (

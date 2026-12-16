@@ -7,9 +7,8 @@ Graph shape:
                                           ├──"prepare"─> recipe ──> END
                                           └──"order"───> places ──> END
 
-The CrewAI supervisor agent is replaced by the conditional edges: routing
-between clarification, recipe, and place finding is a deterministic decision,
-so it lives in the graph instead of an LLM agent.
+Routing between clarification, recipe, and place finding is a deterministic
+decision, so it lives in the graph's conditional edges instead of an LLM agent.
 """
 
 import json
