@@ -157,3 +157,8 @@ test-reports/
 reports/
 junit.xml
 coverage.lcov
+
+# Frontend
+node_modules/
+frontend/dist/
+frontend/.env
