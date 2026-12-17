@@ -1,3 +1,3 @@
-from .recipe_graph import RecipeGraph
+from .hike_graph import HikeGraph
 
-__all__ = ["RecipeGraph"]
+__all__ = ["HikeGraph"]

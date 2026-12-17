@@ -1,7 +1,7 @@
 """FastAPI backend for the React frontend.
 
 Routes are thin: validate input, call the LangGraph orchestrator, return.
-The two-step conversation state (pending item/place) lives in the frontend.
+The conversation state (profile, hikes, choices) lives in the frontend.
 """
 
 import os
@@ -13,16 +13,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.langGraph import RecipeGraph
+from app.langGraph import HikeGraph
 
-from .schemas import ExtractRequest, ExtractResponse, RunRequest, RunResponse
+from .schemas import StepRequest, StepResponse
 
 load_dotenv(override=True)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"
 
-app = FastAPI(title="Weather-Aware Cuisine Recommender")
+app = FastAPI(title="Weather-Aware Hiking Day Planner")
 
 _origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",") if o.strip()]
 app.add_middleware(
@@ -32,7 +32,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-recipe_graph = RecipeGraph()
+hike_graph = HikeGraph()
 
 
 @app.get("/api/health")
@@ -40,16 +40,10 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.post("/api/extract", response_model=ExtractResponse)
-async def extract(req: ExtractRequest) -> ExtractResponse:
-    data = await recipe_graph.aextract_item_place(req.text, default_city=req.default_city)
-    return ExtractResponse(**data)
-
-
-@app.post("/api/run", response_model=RunResponse)
-async def run(req: RunRequest) -> RunResponse:
-    data = await recipe_graph.arun(item_name=req.item_name, place=req.place, action=req.action)
-    return RunResponse(**data)
+@app.post("/api/step", response_model=StepResponse)
+async def step(req: StepRequest) -> StepResponse:
+    data = await hike_graph.astep(req.message, req.state.model_dump())
+    return StepResponse(**data)
 
 
 # Serve the built React app (`npm run build`) from the same origin, if present.

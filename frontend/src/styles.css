@@ -139,3 +139,5 @@ body {
 /* ---- Footer ---- */
 .footer { margin-top: 10px; font-size: 0.72rem; color: var(--textMuted); text-align: center; }
 .footer a { color: var(--primary); }
+
+.typing .status { margin-left: 10px; font-size: 0.85rem; opacity: 0.75; }

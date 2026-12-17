@@ -1,4 +1,4 @@
-"""Tests for app/api/main.py — the RecipeGraph orchestrator is mocked."""
+"""Tests for app/api/main.py — the HikeGraph orchestrator is mocked."""
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
@@ -12,52 +12,39 @@ def test_health():
     assert client.get("/api/health").json() == {"status": "ok"}
 
 
-def test_extract_calls_graph():
-    mock = AsyncMock(return_value={"item_name": "ramen", "place": "Tokyo"})
-    with patch("app.api.main.recipe_graph.aextract_item_place", mock):
-        res = client.post("/api/extract", json={"text": "ramen in Tokyo"})
-    assert res.status_code == 200
-    assert res.json() == {"item_name": "ramen", "place": "Tokyo"}
-    mock.assert_awaited_once_with("ramen in Tokyo", default_city="Munich")
-
-
-def test_extract_rejects_empty_text():
-    assert client.post("/api/extract", json={"text": ""}).status_code == 422
-
-
-def test_run_clarification():
-    payload = {
-        "item_name": "pizza",
-        "place": "Berlin",
-        "action": None,
-        "weather": {"conditions": "Sunny"},
-        "clarification_needed": True,
-        "supervisor_prompt": "order or prepare?",
-    }
-    mock = AsyncMock(return_value=payload)
-    with patch("app.api.main.recipe_graph.arun", mock):
-        res = client.post("/api/run", json={"item_name": "pizza", "place": "Berlin"})
+def test_step_calls_graph_with_default_state():
+    mock = AsyncMock(return_value={"reply": "How old are you?", "state": {"stage": "profile", "location": "Garmisch"}})
+    with patch("app.api.main.hike_graph.astep", mock):
+        res = client.post("/api/step", json={"message": "hike near Garmisch"})
     assert res.status_code == 200
     body = res.json()
-    assert body["clarification_needed"] is True
-    assert body["supervisor_prompt"] == "order or prepare?"
-    mock.assert_awaited_once_with(item_name="pizza", place="Berlin", action=None)
+    assert body["reply"] == "How old are you?"
+    assert body["state"]["location"] == "Garmisch"
+    assert body["state"]["hikes"] == []
+    message, state = mock.await_args.args
+    assert message == "hike near Garmisch"
+    assert state["stage"] == "profile"
 
 
-def test_run_prepare_returns_recipe():
-    payload = {
-        "item_name": "soup",
-        "place": "Oslo",
-        "action": "prepare",
-        "weather": {"conditions": "Cold"},
-        "clarification_needed": False,
-        "recipe": "Hot soup",
-    }
-    with patch("app.api.main.recipe_graph.arun", AsyncMock(return_value=payload)):
-        res = client.post("/api/run", json={"item_name": "soup", "place": "Oslo", "action": "prepare"})
-    assert res.json()["recipe"] == "Hot soup"
+def test_step_passes_client_state_through():
+    hike = {"name": "Kramersteig", "distance_km": 6.0, "gain_m": 1188}
+    mock = AsyncMock(return_value={"reply": "ok", "state": {"stage": "food", "selected_hike": hike}})
+    with patch("app.api.main.hike_graph.astep", mock):
+        res = client.post(
+            "/api/step",
+            json={"message": "1", "state": {"stage": "hikes", "hikes": [hike], "age": 40}},
+        )
+    assert res.json()["state"]["selected_hike"]["name"] == "Kramersteig"
+    _, state = mock.await_args.args
+    assert state["hikes"][0]["name"] == "Kramersteig" and state["age"] == 40
 
 
-def test_run_rejects_unknown_action():
-    res = client.post("/api/run", json={"item_name": "soup", "action": "teleport"})
+def test_step_rejects_empty_message():
+    assert client.post("/api/step", json={"message": ""}).status_code == 422
+
+
+def test_step_rejects_invalid_state():
+    res = client.post("/api/step", json={"message": "hi", "state": {"stage": "teleport"}})
+    assert res.status_code == 422
+    res = client.post("/api/step", json={"message": "hi", "state": {"age": 500}})
     assert res.status_code == 422
