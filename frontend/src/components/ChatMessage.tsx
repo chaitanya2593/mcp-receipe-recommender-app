@@ -18,7 +18,14 @@ export function ChatMessage({ role, content }: Message) {
     <div className={`msg-row ${role}`}>
       <Avatar role={role} />
       <div className={`bubble ${role}`}>
-        <ReactMarkdown>{content}</ReactMarkdown>
+        <ReactMarkdown
+          components={{
+            // Map links open in a new tab so the chat (and its state) stays put.
+            a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
+          }}
+        >
+          {content}
+        </ReactMarkdown>
       </div>
     </div>
   );

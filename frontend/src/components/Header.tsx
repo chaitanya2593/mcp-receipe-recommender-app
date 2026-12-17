@@ -15,8 +15,8 @@ export function Header() {
         onLoad={() => setLogoLoaded(true)}
       />
       <div>
-        <h1>Weather-Based Dish Recommender</h1>
-        <p className="subtitle">Tell me a dish and a city — I'll check the weather, then cook or find it.</p>
+        <h1>Hike Planner</h1>
+        <p className="subtitle">Trails that fit you, food stops on the route, and a recipe for when you get home.</p>
       </div>
     </header>
   );

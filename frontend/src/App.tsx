@@ -1,29 +1,80 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Action, extractItemPlace, runRecipe } from "./api/client";
+import { INITIAL_PLAN, PlanState, step } from "./api/client";
 import { Avatar, ChatMessage, Message } from "./components/ChatMessage";
 import { Header } from "./components/Header";
 
-const DEFAULT_CITY = "Munich";
-
-interface Pending {
-  itemName: string;
-  place: string;
-}
-
 const GREETING: Message = {
   role: "assistant",
-  content: "Hi! Tell me what you want and where (example: **pizza in Berlin**).",
+  content:
+    "Hi hiker! 🥾 Where would you like to hike, and what are you looking for? " +
+    "Tell me the **area**, **difficulty**, your **experience** and **age** — for example: " +
+    "*moderate hike near Garmisch, intermediate, 34*.",
 };
 
-function summary(itemName: string, place: string, weatherLabel: string, conditions: string | null): string {
-  return `**Item:** ${itemName}  \n**City:** ${place}  \n**${weatherLabel}:** ${conditions ?? "Unknown"}\n\n`;
+interface Choice {
+  label: string;
+  message: string;
+}
+
+function choicesFor(plan: PlanState): Choice[] {
+  switch (plan.stage) {
+    case "profile":
+      if (!plan.difficulty) {
+        return [
+          { label: "🌿 Easy", message: "easy" },
+          { label: "⛰️ Moderate", message: "moderate" },
+          { label: "🏔️ Hard", message: "hard" },
+        ];
+      }
+      if (!plan.experience) {
+        return [
+          { label: "Beginner", message: "beginner" },
+          { label: "Intermediate", message: "intermediate" },
+          { label: "Experienced", message: "experienced" },
+        ];
+      }
+      return [];
+    case "hikes":
+      return plan.hikes.map((h, i) => ({ label: `${i + 1}. ${h.name}`, message: String(i + 1) }));
+    case "food":
+      return [
+        { label: "🛖 Mountain hut", message: "a mountain hut" },
+        { label: "🥗 Vegetarian", message: "vegetarian" },
+        { label: "Skip", message: "skip" },
+      ];
+    case "recipe":
+      return [
+        { label: "👩‍🍳 Surprise me", message: "surprise me" },
+        { label: "No thanks", message: "no thanks" },
+      ];
+    default:
+      return [];
+  }
+}
+
+/** What the backend is (probably) doing while a request runs, shown in the typing bubble. */
+function busyStatus(plan: PlanState): string {
+  switch (plan.stage) {
+    case "profile": {
+      const radius = Math.max(plan.search_radius_km ?? 15, 15);
+      return `Checking the weather and searching marked trails within ${radius} km… big cities can take up to a minute`;
+    }
+    case "hikes":
+    case "food":
+      return "Looking for places to eat along the route…";
+    case "recipe":
+      return "Cooking up a recipe…";
+    default:
+      return "Thinking…";
+  }
 }
 
 export default function App() {
   const [messages, setMessages] = useState<Message[]>([GREETING]);
-  const [pending, setPending] = useState<Pending | null>(null);
+  const [plan, setPlan] = useState<PlanState>(INITIAL_PLAN);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -32,50 +83,17 @@ export default function App() {
 
   const say = (content: string) => setMessages((m) => [...m, { role: "assistant", content }]);
 
-  async function startRequest(text: string) {
-    const { item_name, place } = await extractItemPlace(text, DEFAULT_CITY);
-    const itemName = item_name.trim();
-    const city = place.trim() || DEFAULT_CITY;
-    if (!itemName) {
-      say("Please tell me an item and city, for example: **ramen in Tokyo**.");
-      return;
-    }
-    setPending({ itemName, place: city });
-    const pre = await runRecipe(itemName, city, null);
-    const prompt =
-      pre.supervisor_prompt ??
-      `Got it - you want '${itemName}' in ${city}. Would you like to **order** or **prepare**?`;
-    say(summary(itemName, city, "Weather context", pre.weather.conditions) + prompt);
-  }
-
-  async function finishRequest(p: Pending, action: Action) {
-    const result = await runRecipe(p.itemName, p.place, action);
-    const head = summary(p.itemName, p.place, "Weather", result.weather.conditions);
-    say(
-      action === "prepare"
-        ? `${head}**Recipe:**\n\n${result.recipe ?? "No recipe generated."}`
-        : `${head}**Places to order/buy nearby:**\n\n${result.places ?? "No place suggestions available."}`,
-    );
-    setPending(null);
-  }
-
   async function send(text: string) {
     const trimmed = text.trim();
     if (!trimmed || busy) return;
     setMessages((m) => [...m, { role: "user", content: trimmed }]);
     setInput("");
+    setStatus(busyStatus(plan));
     setBusy(true);
     try {
-      if (!pending) {
-        await startRequest(trimmed);
-      } else {
-        const action = trimmed.toLowerCase();
-        if (action === "order" || action === "prepare") {
-          await finishRequest(pending, action);
-        } else {
-          say("Please reply with exactly one option: **order** or **prepare**.");
-        }
-      }
+      const res = await step(trimmed, plan);
+      setPlan(res.state);
+      say(res.reply);
     } catch (err) {
       say(`⚠️ Something went wrong: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -90,9 +108,11 @@ export default function App() {
 
   function reset() {
     setMessages([GREETING]);
-    setPending(null);
+    setPlan(INITIAL_PLAN);
     setInput("");
   }
+
+  const choices = busy ? [] : choicesFor(plan);
 
   return (
     <div className="page">
@@ -108,16 +128,20 @@ export default function App() {
               <Avatar role="assistant" />
               <div className="bubble assistant typing">
                 <span /><span /><span />
+                {status && <em className="status">{status}</em>}
               </div>
             </div>
           )}
           <div ref={bottomRef} />
         </main>
 
-        {pending && !busy && (
+        {choices.length > 0 && (
           <div className="choices">
-            <button type="button" onClick={() => void send("prepare")}>👩‍🍳 Prepare at home</button>
-            <button type="button" onClick={() => void send("order")}>🛍️ Order nearby</button>
+            {choices.map((c) => (
+              <button key={c.message} type="button" onClick={() => void send(c.message)}>
+                {c.label}
+              </button>
+            ))}
           </div>
         )}
 
@@ -125,12 +149,12 @@ export default function App() {
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder={pending ? "Type order or prepare…" : "Type your request…"}
+            placeholder="Type your message…"
             disabled={busy}
             autoFocus
           />
           <button type="submit" disabled={busy || !input.trim()}>Send</button>
-          <button type="button" className="ghost" onClick={reset} disabled={busy} title="New conversation">
+          <button type="button" className="ghost" onClick={reset} disabled={busy} title="New plan">
             ↺
           </button>
         </form>
